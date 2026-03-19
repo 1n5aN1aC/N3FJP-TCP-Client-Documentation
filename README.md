@@ -4,8 +4,8 @@ I had interest in building my own custom bridge to integrate custom tools with N
 
 *Much of this information was compiled with the help of AI, but all details have been manually verified against real N3FJP client traffic as of FieldDay version* **6.6.10**
 
-> **This is not the N3FJP HTTP/XML API** (`n3fjp.com/help/api.html`), which is only used to connect to a local N3FJP instance, not used to connect to a network server instance.
-> This is the internal TCP protocol used when multiple N3FJP instances network together over LAN (`n3fjp.com/FDInfoTips.html`).
+> **This is not the N3FJP HTTP/XML API** ([n3fjp.com/help/api.html](https://www.n3fjp.com/help/api.html)), which is only used to connect to a local N3FJP instance, not used to connect to a network server instance.
+> This is the internal TCP protocol used when multiple N3FJP instances network together over LAN ([n3fjp.com/FDInfoTips.html](https://www.n3fjp.com/FDInfoTips.html)).
 
 ---
 
@@ -296,7 +296,7 @@ Fields are normally transmitted in **alphabetical order** by tag name.
 | `<FLDOPERATOR>` | `W1ABC` | Operator callsign **[lookup]** |
 | `<FLDPOINTS>` | `0` | QSO point value |
 | `<FLDPREFIX>` | `W7` | Callsign prefix **[lookup]** |
-| `<FLDPRIMARYKEY>` | `5` | Unique QSO ID — client-assigned (see Key Assignment) |
+| `<FLDPRIMARYKEY>` | `5` | Unique QSO ID — client-assigned (see [Key Assignment](#key-assignment)) |
 | `<FLDQSLR>` | `N` | QSL received (`Y`/`N`) |
 | `<FLDQSLS>` | `N` | QSL sent (`Y`/`N`) |
 | `<FLDSECTION>` | `WNY` | Contacted station's ARRL section (exchange) |
