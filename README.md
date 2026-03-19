@@ -2,7 +2,7 @@
 
 I had interest in building my own custom bridge to integrate custom tools with N3FJP's amazing Field Day Logger via the TCP connection, but there is no public documentation of the protocol. This document captures my findings from reverse-engineering the protocol through Wireshark captures and testing with a Python probe.
 
-*Much of this information was compiled with the help of AI, but all details have been manually verified against real N3FJP client traffic as of FieldDay version 6.6.10*
+*Much of this information was compiled with the help of AI, but all details have been manually verified against real N3FJP client traffic as of FieldDay version* **6.6.10**
 
 > **This is not the N3FJP HTTP/XML API** (`n3fjp.com/help/api.html`), which is only used to connect to a local N3FJP instance, not used to connect to a network server instance.
 > This is the internal TCP protocol used when multiple N3FJP instances network together over LAN (`n3fjp.com/FDInfoTips.html`).
