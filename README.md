@@ -325,36 +325,23 @@ The original logging machine for a QSO is permanently recorded inside `<XMLDATA>
 
 ## Key Assignment
 
-Clients send **(propose)** a `FLDPRIMARYKEY` in their ADD frame;  the server rebroadcasts it as-is, but may silently reassign it in the database.
+Clients send what they **(expect)** the `FLDPRIMARYKEY` to be in their ADD frame;  the server rebroadcasts it as-is, but what is actually stored may be silently reassigned in the database.
 
 **How clients pick the next key:**
 
 1. After connecting, the client receives the initial sync (`GET` records with their existing keys)
-2. The client sends `CHECK` after each BAMS heartbeat and learns the current `LAST` value
+2. The client sends `CHECK` periodically and learns the current `LAST` value
 3. When logging a new QSO, the client sets `FLDPRIMARYKEY = LAST + 1`
 
-**Collision handling (verified experimentally):**
-If two clients both observe the same `LAST` and both submit an ADD with `FLDPRIMARYKEY = LAST + 1` simultaneously:
+**Potential race condition problems:**
+It is possible two clients could submit a log simultaneously.  Both clients would submit their logs with the same `FLDPRIMARYKEY`, and the server would re-broadcast as-is.  The question is what do the server and clients do to handle this situation?  If all clients don't handle this the same way, deletes and edits could get misapplied to the wrong records, causing data integrity issues.
 
-- The server accepts **both** ADDs without error.
-- It stores the first-arriving record under the proposed key.
-- It stores the second-arriving record under a **new, higher key** (`LAST + 2`), resolving the conflict internally.
-- However, **the ADD echo broadcast preserves the original client-submitted key** — the corrected key is NOT reflected in the echo. Both echoes arrive at all clients with the same `FLDPRIMARYKEY` value.
-- `CHECK` after the fact will show `LAST` advanced by 2 (one for each stored record), confirming both were accepted.
-- Real N3FJP clients display both records as separate entries in the UI because the local display row number is the local database's own auto-increment ID, not `FLDPRIMARYKEY`. Each incoming ADD is appended as a new local row regardless of key value.
+**How I think N3FJP resolved this:**
+> My belief as to how this is handled is based on exploiting TCP's guaranteed delivery order.
+> Basically since the server rebroadcasts the ADD frames in the exact order they are received, and TCP guarantees all clients see those echoes in that same order, every client can apply identical renumbering and converge on the same corrected pk table.
+> The key is that clients must not commit a record to local storage until the echo arrives, and must apply the received ADDs in the order they are received, ignoring what they sent them as.
 
-**Potential race condition problems:**  After a collision, every client believes both records share the same `FLDPRIMARYKEY` (e.g. both W1COL and W2COL show as pk=10).  If a user later deletes or edits the record the server actually stored under the *reassigned* key (pk=11), the client sends `DELETE 10` or `EDIT pk=10` — targeting the *wrong* record on the server.
-
-**Possible Solution to how N3FJP resolved this:**
-
-It is possible he exploits TCP's guaranteed delivery order to maintain accurate pk mappings even across collisions.  The key insight is that the server assigns keys in the exact order ADD frames arrive, and TCP ensures all clients observe those echoes in that same order — so every client can apply identical renumbering and converge on the same corrected pk table.
-
-Two rules are needed together:
-
-1. **Hold QSOs as "pending" until the server echo arrives** — do not commit a pk to local storage on submit.  This ensures the pk stored locally is derived from the echo sequence position, not from what was submitted.
-2. **Apply the received ADDs in the order they are received** — Ignore what the client sent them as, and assign the next available pk in order as received from the server.
-
-> **Unverified:** Whether N3FJP's own clients already implement something like this is unknown.  If they commit the QSO to the local display *instantly on submit* (before the echo returns), they are not using the wait-for-echo model and the collision hazard may be present.  If the QSO is only commited to DB after response from the server, they may have already solved this problem without needing to assign a new client-visible pk in the echo.
+> I've done a bunch of testing with a network proxy that logs and manipulates ADD / DELETE frames, and it seems to confirm this theory.  When two ADDs with the same `FLDPRIMARYKEY` arrive, the server accepts both and stores them under different keys, but echoes them both with the original key.  Clients that apply the echoes in order end up with a consistent view of the log, even though the echoed keys don't match the stored keys.
 
 ---
 
@@ -380,4 +367,3 @@ Two rules are needed together:
 |---|---|---|
 | 2 | What does `<FLDSPCNUM>` actually represent? (Appears to hold pre-edit section in EDIT records) | Unconfirmed |
 | 4 | Is `FLDPOINTS` calculated client-side or server-side? | Unconfirmed |
-| 5 | Does N3FJP commit a logged QSO to the local UI instantly on submit, or only after the server echo returns? A visible round-trip delay would suggest a wait-for-echo model; instant display would confirm it commits on submit. | Unverified — could maybe be observed by watching the N3FJP UI during QSO entry while introducing network latency? |
