@@ -325,9 +325,7 @@ The original logging machine for a QSO is permanently recorded inside `<XMLDATA>
 
 ## Key Assignment
 
-`FLDPRIMARYKEY` seems to be **client-assigned**, not server-assigned:  The
-client sends its ADD with a key already set; the server stores and rebroadcasts it unchanged
-(~1ms round-trip observed).
+Clients send **(propose)** a `FLDPRIMARYKEY` in their ADD frame;  the server rebroadcasts it as-is, but may silently reassign it in the database.
 
 **How clients pick the next key:**
 
@@ -335,8 +333,28 @@ client sends its ADD with a key already set; the server stores and rebroadcasts 
 2. The client sends `CHECK` after each BAMS heartbeat and learns the current `LAST` value
 3. When logging a new QSO, the client sets `FLDPRIMARYKEY = LAST + 1`
 
-**Potential Race condition:** If two clients both observe the same `LAST` value and both log a QSO before
-either `CHECK` response arrives, they will assign the same key. It is unclear how N3FJP handles this situation.  More testing is needed.
+**Collision handling (verified experimentally):**
+If two clients both observe the same `LAST` and both submit an ADD with `FLDPRIMARYKEY = LAST + 1` simultaneously:
+
+- The server accepts **both** ADDs without error.
+- It stores the first-arriving record under the proposed key.
+- It stores the second-arriving record under a **new, higher key** (`LAST + 2`), resolving the conflict internally.
+- However, **the ADD echo broadcast preserves the original client-submitted key** — the corrected key is NOT reflected in the echo. Both echoes arrive at all clients with the same `FLDPRIMARYKEY` value.
+- `CHECK` after the fact will show `LAST` advanced by 2 (one for each stored record), confirming both were accepted.
+- Real N3FJP clients display both records as separate entries in the UI because the local display row number is the local database's own auto-increment ID, not `FLDPRIMARYKEY`. Each incoming ADD is appended as a new local row regardless of key value.
+
+**Potential race condition problems:**  After a collision, every client believes both records share the same `FLDPRIMARYKEY` (e.g. both W1COL and W2COL show as pk=10).  If a user later deletes or edits the record the server actually stored under the *reassigned* key (pk=11), the client sends `DELETE 10` or `EDIT pk=10` — targeting the *wrong* record on the server.
+
+**Possible Solution to how N3FJP resolved this:**
+
+It is possible he exploits TCP's guaranteed delivery order to maintain accurate pk mappings even across collisions.  The key insight is that the server assigns keys in the exact order ADD frames arrive, and TCP ensures all clients observe those echoes in that same order — so every client can apply identical renumbering and converge on the same corrected pk table.
+
+Two rules are needed together:
+
+1. **Hold QSOs as "pending" until the server echo arrives** — do not commit a pk to local storage on submit.  This ensures the pk stored locally is derived from the echo sequence position, not from what was submitted.
+2. **Apply the received ADDs in the order they are received** — Ignore what the client sent them as, and assign the next available pk in order as received from the server.
+
+> **Unverified:** Whether N3FJP's own clients already implement something like this is unknown.  If they commit the QSO to the local display *instantly on submit* (before the echo returns), they are not using the wait-for-echo model and the collision hazard may be present.  If the QSO is only commited to DB after response from the server, they may have already solved this problem without needing to assign a new client-visible pk in the echo.
 
 ---
 
@@ -352,6 +370,7 @@ either `CHECK` response arrives, they will assign the same key. It is unclear ho
 - **TCP_NODELAY:** Set on the socket to prevent Nagle buffering from delaying the terminator bytes.
 - **Station presence:** A client only appears in the N3FJP station list while actively sending
   BAMS heartbeats. Missing two heartbeat cycles (>60s) will cause the server to drop the station from its roster.
+- **Station identity is tracked by `<STATION>` name, not by TCP connection:** A single TCP connection can send BAMS frames with different `<STATION>` values and the server will track each name as an independent station in the roster, broadcasting separate BAMS frames for each to all connected clients. One connection can therefore advertise as an arbitrary number of stations.
 
 ---
 
@@ -359,9 +378,6 @@ either `CHECK` response arrives, they will assign the same key. It is unclear ho
 
 | # | Question | Status |
 |---|---|---|
-| 1 | Does a non-empty `<TO>` in `MESG` deliver directed (non-broadcast) messages? | Unconfirmed |
 | 2 | What does `<FLDSPCNUM>` actually represent? (Appears to hold pre-edit section in EDIT records) | Unconfirmed |
-| 3 | Does the server send any disconnect notification when a client drops? | Unconfirmed |
-| 4 | How does the server handle a duplicate `FLDPRIMARYKEY` in an ADD from two simultaneous clients? | Unconfirmed |
-| 5 | Is `FLDPOINTS` calculated client-side or server-side? | Unconfirmed |
-| 6 | How are keys handled when two clients log a contact at the same time?  Is there a risk of key collision? | Unconfirmed |
+| 4 | Is `FLDPOINTS` calculated client-side or server-side? | Unconfirmed |
+| 5 | Does N3FJP commit a logged QSO to the local UI instantly on submit, or only after the server echo returns? A visible round-trip delay would suggest a wait-for-echo model; instant display would confirm it commits on submit. | Unverified — could maybe be observed by watching the N3FJP UI during QSO entry while introducing network latency? |
